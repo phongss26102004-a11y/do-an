@@ -1,0 +1,30 @@
+# Secrets / local env
+.env
+*.local
+
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+target/
+*.tsbuildinfo
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+
+# Office documents (thesis report, slides, Word lock files)
+*.docx
+*.pptx
+~$*
+New folder/
+
+# Backup of the old nested git repos (trinhducthang/*)
+.nested-git-backup/

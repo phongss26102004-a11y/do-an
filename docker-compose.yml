@@ -1,0 +1,289 @@
+services:
+  # ============================================================
+  # DATABASE
+  # ============================================================
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: 123456
+      MYSQL_ROOT_HOST: '%'
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init-db.sql:/docker-entrypoint-initdb.d/1-init-db.sql:ro
+      # Bang do Hibernate (ddl-auto=update) cua tung service tao; du lieu mau do service data-seeder sinh.
+      # (migration-cv-chat-features.sql khong con mount: file khong chon database va tham chieu users(id)
+      #  khong ton tai -> lam MySQL loi o lan khoi tao dau tien.)
+    networks:
+      - recruitment-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p123456"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ============================================================
+  # DISCOVERY SERVER (Eureka)
+  # ============================================================
+  discovery-server:
+    build:
+      context: ./server/discovery-server
+      dockerfile: Dockerfile
+    container_name: discovery-server
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    networks:
+      - recruitment-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8761/actuator/health 2>/dev/null || wget -qO- http://localhost:8761/ 2>/dev/null | grep -q 'Eureka' && exit 0 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 60s
+
+  # ============================================================
+  # API GATEWAY (with WebSocket support)
+  # ============================================================
+  api-gateway:
+    build:
+      context: ./server/api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/cv_profile_service?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=123456
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka
+      - WEBSOCKET_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001,http://localhost:5173,http://localhost:5174
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    networks:
+      - recruitment-network
+    healthcheck:
+      # image alpine khong co curl -> dung wget; gateway tra ve bat ky ma HTTP nao (ke ca 401) la dang chay
+      test: ["CMD-SHELL", "wget -S -O /dev/null http://localhost:8080/ 2>&1 | grep -q 'HTTP/' || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  # ============================================================
+  # IDENTITY SERVICE
+  # ============================================================
+  identity-service:
+    build:
+      context: ./server/identity-service
+      dockerfile: Dockerfile
+    container_name: identity-service
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    networks:
+      - recruitment-network
+
+  # ============================================================
+  # COMPANY SERVICE
+  # ============================================================
+  company-service:
+    build:
+      context: ./server/company-service
+      dockerfile: Dockerfile
+    container_name: company-service
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    networks:
+      - recruitment-network
+
+  # ============================================================
+  # JOB SERVICE (with AI Chatbot)
+  # ============================================================
+  job-service:
+    build:
+      context: ./server/job-service
+      dockerfile: Dockerfile
+    container_name: job-service
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/cv_job_service?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=123456
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    networks:
+      - recruitment-network
+
+  # ============================================================
+  # PROFILE SERVICE (CV Analysis, Chat, User Profiles)
+  # ============================================================
+  profile-service:
+    build:
+      context: ./server/profile-service
+      dockerfile: Dockerfile
+    container_name: profile-service
+    restart: unless-stopped
+    ports:
+      - "8084:8084"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/cv_profile_service?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=123456
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka
+      - FILE_UPLOAD_DIRECTORY=/uploads/cv
+    volumes:
+      - cv_uploads:/uploads/cv
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    networks:
+      - recruitment-network
+
+  # ============================================================
+  # RECRUITMENT DETAILS SERVICE
+  # ============================================================
+  recruitment-details-service:
+    build:
+      context: ./server/recruitment-details-service
+      dockerfile: Dockerfile
+    container_name: recruitment-details-service
+    restart: unless-stopped
+    ports:
+      - "8085:8085"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    networks:
+      - recruitment-network
+
+  # ============================================================
+  # DATA SEEDER (chay 1 lan: doi cac service tao bang roi sinh du lieu mau)
+  #   ~150 nha tuyen dung + 150 cong ty (co logo, anh bia), 150 ung vien,
+  #   200 tin tuyen dung, 200 CV, 200 don ung tuyen, ~200 tin nhan chat.
+  #   Da co du lieu thi bo qua. Tao lai tu dau: SEED_RESET=true docker compose up -d data-seeder
+  #   Xem log: docker compose logs -f data-seeder
+  # ============================================================
+  data-seeder:
+    build:
+      context: ./server/data-seeder
+      dockerfile: Dockerfile
+    container_name: data-seeder
+    restart: on-failure:5
+    environment:
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_USER=root
+      - DB_PASSWORD=123456
+      - SEED_ENABLED=${SEED_ENABLED:-true}
+      - SEED_RESET=${SEED_RESET:-false}
+      - SEED_EMPLOYERS=${SEED_EMPLOYERS:-150}
+      - SEED_CANDIDATES=${SEED_CANDIDATES:-150}
+      - SEED_JOBS=${SEED_JOBS:-200}
+      - SEED_PROFILES=${SEED_PROFILES:-200}
+      - SEED_APPLICATIONS=${SEED_APPLICATIONS:-200}
+      - SEED_CHAT_CONVERSATIONS=${SEED_CHAT_CONVERSATIONS:-50}
+      - SEED_PASSWORD=${SEED_PASSWORD:-123456}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+      company-service:
+        condition: service_started
+      job-service:
+        condition: service_started
+      profile-service:
+        condition: service_started
+      recruitment-details-service:
+        condition: service_started
+    networks:
+      - recruitment-network
+
+  # ============================================================
+  # FRONTEND - CANDIDATE (port 5173)
+  # ============================================================
+  front-candicate:
+    build:
+      context: ./front-candicate
+      dockerfile: Dockerfile
+    container_name: front-candicate
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - recruitment-network
+
+  # ============================================================
+  # FRONTEND - EMPLOYER (port 5174)
+  # ============================================================
+  front-employer:
+    build:
+      context: ./front-employer
+      dockerfile: Dockerfile
+    container_name: front-employer
+    restart: unless-stopped
+    ports:
+      - "5174:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - recruitment-network
+
+# ============================================================
+# VOLUMES & NETWORKS
+# ============================================================
+volumes:
+  mysql_data:
+    driver: local
+  cv_uploads:
+    driver: local
+
+networks:
+  recruitment-network:
+    driver: bridge

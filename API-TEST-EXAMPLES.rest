@@ -1,0 +1,160 @@
+### CV Analysis - Analyze Text
+POST http://localhost:8080/api/cv-analysis/analyze?cvText=Software+Engineer+with+5+years+experience+in+Java,+Spring+Boot,+React
+Content-Type: application/json
+
+---
+
+### CV Analysis - Upload File
+POST http://localhost:8080/api/cv-analysis/upload
+Content-Type: multipart/form-data; boundary=----FormBoundary7MA4YWxkTrZu0gW
+
+------FormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="file"; filename="resume.pdf"
+Content-Type: application/pdf
+
+< /path/to/resume.pdf
+------FormBoundary7MA4YWxkTrZu0gW--
+
+---
+
+### CV Analysis - Match with Job
+POST http://localhost:8080/api/cv-analysis/match-job
+Content-Type: application/json
+
+{
+  "cvText": "Software Engineer with 5 years Java experience, React, Spring Boot",
+  "jobDescription": "Senior Java Developer needed. Skills: Java 21, Spring Boot 3, PostgreSQL, Docker, Kubernetes"
+}
+
+---
+
+### Chatbot - Ask Question
+POST http://localhost:8080/api/chatbot/ask
+Content-Type: application/json
+
+{
+  "question": "What IT jobs are available for junior developers?",
+  "jobContext": "Available jobs: Junior Java Developer, Frontend React Developer, QA Engineer"
+}
+
+---
+
+### Chatbot - Get Recommendations
+POST http://localhost:8080/api/chatbot/recommendations
+Content-Type: application/json
+
+{
+  "userProfile": "Backend Developer with 2 years Java experience, interested in startups",
+  "availableJobs": "[...job listings...]"
+}
+
+---
+
+### Chat - Get Conversation History
+GET http://localhost:8080/api/chat/history/1/2
+Content-Type: application/json
+Authorization: Bearer {JWT_TOKEN}
+
+---
+
+### WebSocket Chat Connection
+WebSocket URL: ws://localhost:8080/ws/chat
+
+Example flow using StompJS:
+```javascript
+var client = new StompJs.Client({
+  brokerURL: 'ws://localhost:8080/ws/chat',
+  connectHeaders: {
+    'Authorization': 'Bearer ' + token
+  }
+});
+
+client.onConnect = function(frame) {
+  console.log('Connected');
+  
+  // Subscribe to messages
+  client.subscribe('/user/1/queue/messages', function(message) {
+    console.log('Received:', message.body);
+  });
+};
+
+// Send message
+function sendMessage() {
+  client.publish({
+    destination: '/app/chat/send',
+    body: JSON.stringify({
+      senderId: 1,
+      receiverId: 2,
+      message: 'Hello! How are you?'
+    })
+  });
+}
+
+client.activate();
+```
+
+---
+
+### Sample Response - CV Analysis
+```json
+{
+  "success": true,
+  "data": {
+    "overallJobFitScore": 85,
+    "keySkills": [
+      "Java",
+      "Spring Boot",
+      "React",
+      "Docker"
+    ],
+    "experienceLevel": "senior",
+    "recommendedRoles": [
+      "Senior Java Developer",
+      "Full Stack Engineer",
+      "Tech Lead"
+    ],
+    "suggestionsForImprovement": [
+      "Add more details about project achievements",
+      "Include quantifiable metrics",
+      "Highlight cloud technologies"
+    ]
+  }
+}
+```
+
+---
+
+### Sample Response - Job Matching
+```json
+{
+  "success": true,
+  "data": {
+    "matchPercentage": 88,
+    "matchingSkills": [
+      "Java",
+      "Spring Boot",
+      "Docker"
+    ],
+    "missingSkills": [
+      "Kubernetes",
+      "PostgreSQL"
+    ],
+    "candidateReadinessLevel": "High - Ready to hire with minimal training",
+    "recommendations": [
+      "Quick training on Kubernetes would be beneficial",
+      "PostgreSQL experience can be quickly acquired",
+      "Strong match for the role overall"
+    ]
+  }
+}
+```
+
+---
+
+### Sample Response - Chatbot
+```json
+{
+  "success": true,
+  "answer": "Based on your background, I recommend the following positions:\n\n1. **Senior Java Developer** at TechCorp\n   - Match: 92%\n   - Reason: Your 5+ years Java experience matches perfectly\n\n2. **Full Stack Engineer** at StartupXYZ\n   - Match: 85%\n   - Reason: Good combination of backend and frontend skills\n\n3. **Tech Lead** at Enterprise Inc\n   - Match: 88%\n   - Reason: Your experience level suitable for leadership role"
+}
+```
